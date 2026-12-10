@@ -166,8 +166,40 @@ def find_auth_file():
     return None
 
 
+def _app_from_versions(root):
+    """在 WorkBuddy 安装根的 versions/ 下找真正的 Electron 二进制。
+
+    新版客户端（实测 5.12.3）顶层的 WorkBuddy.exe 只是激活启动壳：它会吞掉
+    ELECTRON_RUN_AS_NODE -e 的内联 JS，stdout 只输出 activation-log，导致解密助手
+    拿不到 JSON 回复。真正能跑内联 JS 的二进制在 versions/<版本>/WorkBuddy-app.exe。
+    多版本共存时取版本号最大的那个。找不到则返回 None。
+    """
+    versions_dir = os.path.join(root, "versions")
+    if not os.path.isdir(versions_dir):
+        return None
+    candidates = []
+    for name in os.listdir(versions_dir):
+        app = os.path.join(versions_dir, name, "WorkBuddy-app.exe")
+        if os.path.isfile(app):
+            candidates.append((name, app))
+    if not candidates:
+        return None
+
+    def version_key(item):
+        # 版本目录名形如 5.12.3；数字段按数值排，其余退化为字符串比较。
+        return tuple((1, int(p)) if p.isdigit() else (0, p)
+                     for p in re.split(r"[.\-_]", item[0]))
+
+    candidates.sort(key=version_key, reverse=True)
+    return candidates[0][1]
+
+
 def find_runtime():
-    """定位 WorkBuddy 可执行文件：环境变量 → 常见安装目录 → 注册表。"""
+    """定位能执行内联解密助手的 Electron 运行时。
+
+    优先级：WORKBUDDY_EXE 显式指定 → 真正的 Electron（versions/<ver>/WorkBuddy-app.exe）
+    → 顶层启动壳 WorkBuddy.exe（旧版客户端可用）。
+    """
     override = os.environ.get("WORKBUDDY_EXE")
     if override:
         if os.path.isfile(override):
@@ -175,22 +207,28 @@ def find_runtime():
         raise SystemExit("WORKBUDDY_EXE 指向的文件不存在")
     home = os.path.expanduser("~")
     local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
-    candidates = [os.path.join(local, "Programs", "WorkBuddy", "WorkBuddy.exe")]
+    roots = [os.path.join(local, "Programs", "WorkBuddy")]
     for name in ("ProgramFiles", "ProgramFiles(x86)"):
         if os.environ.get(name):
-            candidates.append(os.path.join(os.environ[name], "WorkBuddy", "WorkBuddy.exe"))
-    for path in candidates:
-        if os.path.isfile(path):
-            return os.path.abspath(path)
+            roots.append(os.path.join(os.environ[name], "WorkBuddy"))
     if sys.platform == "win32":
         found = _registry_runtime()
         if found:
-            return found
+            roots.append(os.path.dirname(found))
     # 兜底：常见非默认安装位置（含本机实测的 D:\WorkBuddy）
-    for root in ("C:/", "D:/", "E:/"):
-        p = os.path.join(root, "WorkBuddy", "WorkBuddy.exe")
-        if os.path.isfile(p):
-            return os.path.abspath(p)
+    for drive in ("C:/", "D:/", "E:/"):
+        roots.append(os.path.join(drive, "WorkBuddy"))
+
+    # 新版：优先真正的 Electron 二进制，顶层壳无法执行内联 JS。
+    for root in roots:
+        app = _app_from_versions(root)
+        if app:
+            return os.path.abspath(app)
+    # 旧版兜底：顶层启动壳（无 versions 目录时可直接跑内联 JS）。
+    for root in roots:
+        shell = os.path.join(root, "WorkBuddy.exe")
+        if os.path.isfile(shell):
+            return os.path.abspath(shell)
     raise SystemExit("未找到 WorkBuddy 客户端，请设置 WORKBUDDY_EXE 环境变量")
 
 
