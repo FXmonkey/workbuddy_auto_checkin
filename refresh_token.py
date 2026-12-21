@@ -194,6 +194,28 @@ def _app_from_versions(root):
     return candidates[0][1]
 
 
+def _resolve_override(override):
+    """解析 WORKBUDDY_EXE：允许指向真 Electron、顶层启动壳或安装根目录。
+
+    新版客户端里顶层 WorkBuddy.exe 只是启动壳，无法执行内联 JS；若 override
+    指向它，优先切到同目录 versions/<版本>/WorkBuddy-app.exe。
+    """
+    path = os.path.abspath(override)
+    if os.path.isdir(path):
+        app = _app_from_versions(path)
+        if app:
+            return app
+        shell = os.path.join(path, "WorkBuddy.exe")
+        return shell if os.path.isfile(shell) else None
+    if not os.path.isfile(path):
+        return None
+    if os.path.basename(path).lower() != "workbuddy-app.exe":
+        app = _app_from_versions(os.path.dirname(path))
+        if app:
+            return app
+    return path
+
+
 def find_runtime():
     """定位能执行内联解密助手的 Electron 运行时。
 
@@ -202,9 +224,10 @@ def find_runtime():
     """
     override = os.environ.get("WORKBUDDY_EXE")
     if override:
-        if os.path.isfile(override):
-            return os.path.abspath(override)
-        raise SystemExit("WORKBUDDY_EXE 指向的文件不存在")
+        resolved = _resolve_override(override)
+        if not resolved:
+            raise SystemExit("WORKBUDDY_EXE 指向的文件不存在")
+        return resolved
     home = os.path.expanduser("~")
     local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
     roots = [os.path.join(local, "Programs", "WorkBuddy")]
@@ -305,7 +328,13 @@ def run_helper(exe, request):
     try:
         reply = json.loads(out.decode("utf-8"))
     except (ValueError, UnicodeError):
-        raise SystemExit("解密助手返回无效结果")
+        text = out.decode("utf-8", "replace")
+        if "activation-log" in text:
+            raise SystemExit(
+                "解密助手返回无效结果：%s 是新版客户端的顶层启动壳，无法执行内联 JS；"
+                "请确认同目录 versions/<版本>/WorkBuddy-app.exe 存在，"
+                "或让 WORKBUDDY_EXE 指向它" % exe)
+        raise SystemExit("解密助手返回无效结果（运行时：%s）" % exe)
     if reply.get("ok") is not True:
         raise SystemExit("解密失败：" + str(reply.get("reason", "UNKNOWN")))
     return reply
