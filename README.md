@@ -170,7 +170,7 @@ python refresh_token.py
 | `WORKBUDDY_AUTH_FILE` | 覆盖凭据文件路径。用于非默认安装或凭据位置变动 |
 | `WORKBUDDY_EXE` | 覆盖客户端可执行文件路径。自动探测失败时使用 |
 
-凭据文件按 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\workbuddy-desktop.info` 探测；客户端按 `WORKBUDDY_EXE` → `%LOCALAPPDATA%\Programs\WorkBuddy\WorkBuddy.exe` → 常见盘根目录 → 注册表 `DisplayIcon` 的顺序探测。
+凭据文件会把所有候选位置都看一遍，取**最后修改时间最新**的那份（新版客户端 5.12.3 起把登录态迁到了 `~/.workbuddy/auth/workbuddy-desktop.info`，旧的 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\` 里可能残留一份已失效的旧副本，只认旧路径会导出死 token、云端报 401）；客户端按 `WORKBUDDY_EXE` → `%LOCALAPPDATA%\Programs\WorkBuddy\WorkBuddy.exe` → 常见盘根目录 → 注册表 `DisplayIcon` 的顺序探测。
 
 ### 解密助手的超时策略
 

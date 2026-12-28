@@ -153,17 +153,27 @@ def find_auth_file():
         return override if os.path.exists(override) else None
     home = os.path.expanduser("~")
     local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+    roaming = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+    # 新版客户端（5.12.3 起）把登录态迁到 ~/.workbuddy/auth；旧目录里的
+    # 副本可能还在，但 token 已经失效（2026-12 实测：继续读旧副本导致云端 401）。
+    # 因此所有候选都看一遍，取「最后修改时间最新」的那份。
     candidates = [
+        os.path.join(home, ".workbuddy", "auth", "workbuddy-desktop.info"),
+        os.path.join(home, ".workbuddy", "auth", "workbuddy-desktop-ai.info"),
         os.path.join(local, "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"),
+        os.path.join(local, "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop-ai.info"),
+        os.path.join(roaming, "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"),
+        os.path.join(roaming, "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop-ai.info"),
         os.path.join(local, "workbuddy-desktop.info"),
         os.path.join(home, "Library", "Application Support", "workbuddy-desktop.info"),
+        os.path.join(home, "Library", "Application Support", "workbuddy-desktop-ai.info"),
         os.path.join(home, ".config", "workbuddy-desktop.info"),
-        os.path.join(home, ".workbuddy", "auth", "workbuddy-desktop.info"),
+        os.path.join(home, ".config", "workbuddy-desktop-ai.info"),
     ]
-    for c in candidates:
-        if os.path.exists(c):
-            return c
-    return None
+    existing = [c for c in candidates if os.path.exists(c)]
+    if not existing:
+        return None
+    return max(existing, key=lambda c: os.path.getmtime(c))
 
 
 def _app_from_versions(root):
